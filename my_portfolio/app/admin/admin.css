@@ -320,6 +320,10 @@
   color: var(--accent);
   font-weight: 650;
 }
+.editor-drop-hint {
+  padding: 6px 13px;
+  border-bottom: 1px solid var(--border);
+}
 .editor-panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

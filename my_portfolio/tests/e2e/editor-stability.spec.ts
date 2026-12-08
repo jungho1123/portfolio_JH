@@ -177,6 +177,95 @@ test("a delayed inline image appends to the latest Markdown without reverting th
   }
 });
 
+test("an SVG drop follows its Markdown line through edits and reports unsupported files", async ({
+  page,
+}) => {
+  const initial = await createDocument(page);
+  const verification = gate();
+  const held = gate();
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="green"/></svg>',
+  );
+  const image = {
+    id: "dropped-image",
+    name: "diagram.SVG",
+    mime: "image/svg+xml",
+    size: svg.length,
+    alt: "",
+    pathname: "portfolio/dropped-image",
+    uses: [],
+  };
+  const registered: { name: string; mime: string }[] = [];
+  await page.route("**/api/admin/media", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const body = route.request().postDataJSON();
+    if (body.action === "verify") {
+      expect(body.id).toBe(image.id);
+      verification.release();
+      await held.promise;
+      return route.fulfill({ json: { ...image, status: "READY" } });
+    }
+    registered.push({ name: body.name, mime: body.mime });
+    await route.fulfill({ json: { ...image, status: "PENDING" } });
+  });
+  await page.route("**/api/admin/upload", (route) =>
+    route.fulfill({ json: { clientToken: "vercel_blob_client_fixture_mock" } }),
+  );
+  await page.route("https://vercel.com/api/blob/**", (route) =>
+    route.fulfill({
+      headers: { "access-control-allow-origin": "*" },
+      json: { pathname: image.pathname },
+    }),
+  );
+  await page.route("**/media/dropped-image*", (route) =>
+    route.fulfill({
+      contentType: image.mime,
+      headers: {
+        "content-disposition": "attachment",
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+      body: svg,
+    }),
+  );
+  try {
+    await page.goto(`/admin/edit/${initial.id}`);
+    const editor = page.locator(".markdown-editor");
+    const input = editor.locator(".cm-content");
+    const lines = input.locator(".cm-line");
+    await input.fill("첫째 줄\n마지막 줄");
+    await lines.first().drop({
+      files: [
+        { name: image.name, mimeType: "", buffer: svg },
+        {
+          name: "unsupported.gif",
+          mimeType: "image/gif",
+          buffer: Buffer.from("GIF89a"),
+        },
+      ],
+    });
+    await verification.promise;
+    await expect(editor.getByRole("status")).toContainText("업로드·검증 중");
+    await input.press("Control+Home");
+    await page.keyboard.insertText("업로드 중 입력\n");
+    held.release();
+    await expect(lines).toHaveText([
+      "업로드 중 입력",
+      "첫째 줄",
+      "",
+      "![이미지 설명](/media/dropped-image)",
+      "",
+      "마지막 줄",
+    ]);
+    await expect(
+      editor.getByRole("img", { name: "이미지 설명" }),
+    ).toHaveJSProperty("naturalWidth", 16);
+    await expect(editor.getByRole("alert")).toContainText("unsupported.gif");
+    expect(registered).toEqual([{ name: image.name, mime: image.mime }]);
+  } finally {
+    held.release();
+  }
+});
+
 test("late tag creation merges into current tags and preserves other input", async ({
   page,
 }) => {

@@ -8,6 +8,7 @@ import { errorMessage } from "@/lib/error-message";
 import { useAdminCollection } from "@/components/admin/use-admin-collection";
 import { api } from "@/lib/admin-api";
 import { uploadFile } from "@/lib/media-upload";
+import { IMAGE_ACCEPT } from "@/lib/image-formats";
 import type { MediaItem } from "@/lib/admin-types";
 function MediaRow(props: { media: MediaItem; reload: () => Promise<void> }) {
   const session = useRef({ active: false, request: 0 });
@@ -155,7 +156,7 @@ export function MediaManager() {
           <input
             className="sr-only"
             type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf"
+            accept={`${IMAGE_ACCEPT},application/pdf`}
             disabled={busy}
             onChange={uploadMedia}
           />

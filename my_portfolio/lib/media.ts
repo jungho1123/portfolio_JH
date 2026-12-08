@@ -12,12 +12,14 @@ import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { request, Agent } from "undici";
 import { serial } from "@/lib/content";
+import { SVG_MIME } from "@/lib/image-formats";
 export async function pendingMedia(name: string, mime: string, size: number) {
   const extension = name.split(".").at(-1)?.toLowerCase();
   const extensions: Record<string, string[]> = {
     "image/jpeg": ["jpg", "jpeg"],
     "image/png": ["png"],
     "image/webp": ["webp"],
+    [SVG_MIME]: ["svg"],
     "application/pdf": ["pdf"],
   };
   if (!extensions[mime]?.includes(extension || ""))
@@ -29,7 +31,7 @@ export async function pendingMedia(name: string, mime: string, size: number) {
   )
     fail(
       400,
-      "JPEG·PNG·WebP(4.5MB 이하) 또는 제한 내 PDF만 업로드할 수 있습니다.",
+      "JPEG·PNG·WebP·SVG(4.5MB 이하) 또는 제한 내 PDF만 업로드할 수 있습니다.",
     );
   return db.media.create({
     data: {
@@ -165,8 +167,12 @@ export async function importImage(raw: string) {
       }
       const bytes = Buffer.concat(chunks);
       const { fileTypeFromBuffer } = await import("file-type");
-      const type = await fileTypeFromBuffer(bytes);
-      if (!type || !allowedImages.includes(type.mime))
+      const detected = await fileTypeFromBuffer(bytes);
+      const type =
+        !detected || detected.mime === "application/xml"
+          ? { mime: SVG_MIME, ext: "svg" }
+          : detected;
+      if (!allowedImages.includes(type.mime))
         fail(400, "지원하지 않는 이미지입니다.");
       await validateFile(bytes, type.mime);
       const importedName = decodeURIComponent(

@@ -1,6 +1,8 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { getGlobalDispatcher, MockAgent, setGlobalDispatcher } from "undici";
 import { testDatabase } from "../../scripts/test-db.mjs";
+import { SVG_MIME } from "../../lib/image-formats";
 let database: Awaited<ReturnType<typeof testDatabase>>;
 let content: typeof import("../../lib/content");
 let queries: typeof import("../../lib/public-data");
@@ -157,6 +159,42 @@ test("home draft snapshots and media references protect the public snapshot", as
   home = (await content.transitionContent(home.id, home.revision, "discard"))!;
   assert.equal((home.draft!.data as { name: string }).name, "테스트 관리자");
 });
+
+test("SVG media accepts its extension and becomes ready after validating the private blob", async (t) => {
+  const { pendingMedia, finalizeMedia } = await import("../../lib/media");
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>',
+  );
+  await assert.rejects(pendingMedia("diagram.png", SVG_MIME, svg.length), {
+    status: 400,
+  });
+  const pending = await pendingMedia("diagram.SVG", SVG_MIME, svg.length);
+  assert.equal(pending.status, "PENDING");
+
+  const token = process.env.BLOB_READ_WRITE_TOKEN;
+  const dispatcher = getGlobalDispatcher();
+  const blob = new MockAgent();
+  t.after(async () => {
+    setGlobalDispatcher(dispatcher);
+    if (token === undefined) delete process.env.BLOB_READ_WRITE_TOKEN;
+    else process.env.BLOB_READ_WRITE_TOKEN = token;
+    await blob.close();
+  });
+  process.env.BLOB_READ_WRITE_TOKEN = "vercel_blob_rw_svgfixture_test";
+  blob.disableNetConnect();
+  blob
+    .get("https://svgfixture.private.blob.vercel-storage.com")
+    .intercept({ path: `/${pending.pathname}?cache=0`, method: "GET" })
+    .reply(200, svg);
+  setGlobalDispatcher(blob);
+
+  const ready = await finalizeMedia(pending.id);
+  assert.equal(ready.status, "READY");
+  assert.equal(ready.mime, SVG_MIME);
+  assert.equal(ready.pathname, pending.pathname);
+  blob.assertNoPendingInterceptors();
+});
+
 test("keyset pages handle equal dates, removal, sorting and AND category/tag filters", async () => {
   const cat = await taxonomy.createTaxon("BLOG", "CATEGORY", "Pagination");
   const a = await taxonomy.createTaxon("BLOG", "TAG", "TypeScript");

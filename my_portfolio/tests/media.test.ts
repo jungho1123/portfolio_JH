@@ -7,6 +7,7 @@ import {
   isPublicAddress,
 } from "../lib/media-validation";
 import { mediaIds, homeSchema, safeHref, postSchema } from "../lib/schemas";
+import { SVG_MIME } from "../lib/image-formats";
 test("actual file format, decode and inclusive 4.5MB boundary", async () => {
   const png = await sharp({
     create: { width: 4, height: 4, channels: 3, background: "red" },
@@ -22,6 +23,37 @@ test("actual file format, decode and inclusive 4.5MB boundary", async () => {
   await assert.rejects(
     validateFile(Buffer.concat([boundary, Buffer.from([0])]), "image/png"),
   );
+});
+test("SVG validation accepts UTF-8 vector images and rejects unsafe or invalid SVG", async () => {
+  const svg = (body: string) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">${body}</svg>`;
+  const valid = Buffer.from(
+    '\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n' +
+      svg(
+        '<defs><circle id="dot" r="4"/></defs><use href="#dot" x="8" y="8"/>',
+      ),
+  );
+  assert.equal(await validateFile(valid, SVG_MIME), SVG_MIME);
+  await assert.rejects(validateFile(valid, "image/png"), { status: 400 });
+
+  for (const source of [
+    "<document/>",
+    "<svg>",
+    svg("<script/>"),
+    svg('<g onload=""/>'),
+    svg("<foreignObject/>"),
+    svg('<image href="https://example.test/image.png"/>'),
+    `<!DOCTYPE svg>${svg("<rect/>")}`,
+    `<?xml-stylesheet href="theme.css"?>${svg("<rect/>")}`,
+    '<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="10000"/>',
+  ]) {
+    await assert.rejects(validateFile(Buffer.from(source), SVG_MIME), {
+      status: 400,
+    });
+  }
+  await assert.rejects(validateFile(Buffer.alloc(IMAGE_LIMIT + 1), SVG_MIME), {
+    status: 400,
+  });
 });
 test("SSRF private, loopback, link local and mapped IPv6 are rejected", () => {
   for (const ip of [

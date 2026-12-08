@@ -3,6 +3,7 @@ import { accessibleMedia, mediaBytes } from "@/lib/media";
 import { get } from "@vercel/blob";
 import sharp from "sharp";
 import { errorResponse, fail } from "@/lib/errors";
+import { SVG_MIME } from "@/lib/image-formats";
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -16,13 +17,18 @@ export async function GET(
     if (!media) fail(404, "파일을 찾을 수 없습니다.");
     const params = new URL(request.url).searchParams;
     const width = Number(params.get("w"));
+    const svg = media.mime === SVG_MIME;
     const headers = {
       "Content-Type": media.mime,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Disposition": `${params.has("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(media.name)}`,
+      "Content-Disposition": `${svg || params.has("download") ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(media.name)}`,
+      ...(svg && {
+        "Content-Security-Policy":
+          "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'; sandbox",
+      }),
     };
-    if (width && media.mime.startsWith("image/")) {
+    if (width && !svg && media.mime.startsWith("image/")) {
       const bytes = await mediaBytes(media.pathname);
       const output = await sharp(bytes)
         .rotate()

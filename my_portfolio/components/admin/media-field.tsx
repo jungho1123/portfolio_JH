@@ -5,6 +5,7 @@ import { uploadFile } from "@/lib/media-upload";
 import { Upload } from "lucide-react";
 import { errorMessage } from "@/lib/error-message";
 import { api } from "@/lib/admin-api";
+import { IMAGE_ACCEPT } from "@/lib/image-formats";
 import type { MediaItem } from "@/lib/admin-types";
 export function MediaField(props: {
   label: string;
@@ -108,11 +109,7 @@ export function MediaField(props: {
         <input
           type="file"
           disabled={busy}
-          accept={
-            (props.pdf ?? false)
-              ? "application/pdf"
-              : "image/jpeg,image/png,image/webp"
-          }
+          accept={(props.pdf ?? false) ? "application/pdf" : IMAGE_ACCEPT}
           className="sr-only"
           onChange={uploadMedia}
         />
