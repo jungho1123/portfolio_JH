@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { ThemeSwitch } from "@/components/ui/theme";
 import { Logout } from "@/components/admin/auth-controls";
 import { currentAdmin } from "@/lib/admin";
+import "@fontsource-variable/noto-sans-kr";
 import "./admin.css";
 export const metadata: Metadata = {
   title: "관리자",

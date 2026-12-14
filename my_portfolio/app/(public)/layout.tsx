@@ -1,15 +1,18 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
-import { publicHome, homePosts } from "@/lib/public-data";
+import { publicSections } from "@/lib/public-data";
 import { sectionLinks } from "@/components/public/home";
 import { Header } from "@/components/public/header";
 import { BackToTop } from "@/components/public/actions";
+
 async function Navigation() {
   await connection();
-  const home = await publicHome();
-  const { projects, blogs } = await homePosts(home);
+  const { home, hasProjects, hasBlogs } = await publicSections();
   return (
-    <Header name={home.name} sections={sectionLinks(home, projects, blogs)} />
+    <Header
+      name={home.name}
+      sections={sectionLinks(home, hasProjects, hasBlogs)}
+    />
   );
 }
 export default function PublicLayout(props: { children: React.ReactNode }) {
@@ -26,6 +29,8 @@ export default function PublicLayout(props: { children: React.ReactNode }) {
       >
         <Navigation />
       </Suspense>
+      {/* Pages render their main content in the first HTML. Only secondary
+          sections like the header and related links stream separately. */}
       <main id="main" className="site-main">
         {props.children}
       </main>

@@ -259,6 +259,72 @@ test("keyset pages handle equal dates, removal, sorting and AND category/tag fil
   );
   assert.ok(first.items.every((p) => !("markdown" in p.data)));
 });
+test("published cards, navigation and adjacent links exclude hidden projects even at tied dates", async () => {
+  const cat = await taxonomy.createTaxon("PROJECT", "CATEGORY", "카드 테스트");
+  const tag = await taxonomy.createTaxon("PROJECT", "TAG", "프로젝트 태그");
+  const ids: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    let post = await content.createPost("PROJECT");
+    post = await content.saveDraft(post.id, post.revision, {
+      ...(post.draft!.data as object),
+      title: `프로젝트 ${i}`,
+      slug: `featured-${i}`,
+      categoryId: cat.id,
+      tagIds: [tag.id],
+      markdown: "## 상세 본문",
+    });
+    await content.publishContent(post.id, post.revision);
+    ids.push(post.id);
+  }
+  ids.sort();
+  await db.content.updateMany({
+    where: { id: { in: ids } },
+    data: { firstPublishedAt: new Date("2026-02-01T00:00:00Z") },
+  });
+  await db.content.update({
+    where: { id: ids[1] },
+    data: { state: "PRIVATE" },
+  });
+  let home = await content.ensureHome();
+  home = await content.saveDraft(home.id, home.revision, {
+    ...(home.draft!.data as object),
+    name: "테스트 프로필",
+    job: "개발자",
+    featuredIds: [ids[1], ids[2], ids[0], ids[3]],
+    projectCount: 2,
+    blogCount: 0,
+  });
+  await content.publishContent(home.id, home.revision);
+  const sections = await queries.publicSections();
+  assert.equal(sections.hasBlogs, false);
+  assert.equal(sections.hasProjects, true);
+  const cards = await queries.homePosts(sections.home);
+  assert.deepEqual(
+    cards.projects.map((p) => p.id),
+    [ids[2], ids[0]],
+  );
+  assert.equal("markdown" in cards.projects[0].data, false);
+  const slug = cards.projects[0].data.slug;
+  const post = await queries.publicPost("PROJECT", slug);
+  assert.equal(post?.data.markdown, "## 상세 본문");
+  assert.equal(post?.category?.id, cat.id);
+  assert.equal(post?.tags[0]?.name, tag.name);
+  assert.equal(await queries.publicPost("BLOG", slug), null);
+  const links = await queries.relatedPosts(post!);
+  assert.equal(links.previous?.id, ids[0]);
+  assert.equal(links.next?.id, ids[3]);
+  assert.deepEqual(
+    links.related.map((p) => p.id),
+    [ids[3], ids[0]],
+  );
+  await db.content.updateMany({
+    where: { id: { in: ids } },
+    data: { state: "PRIVATE" },
+  });
+  assert.equal((await queries.publicSections()).hasProjects, false);
+  assert.equal(await queries.publicPost("PROJECT", slug), null);
+});
+
 test("taxonomy merge updates snapshots and invalidates stale editor versions", async () => {
   const from = await taxonomy.createTaxon("PROJECT", "TAG", " Old ");
   const target = await taxonomy.createTaxon("PROJECT", "TAG", "New");

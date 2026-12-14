@@ -151,16 +151,7 @@ export function readingMinutes(markdown: string) {
     ),
   );
 }
-export function formatDate(value: string | Date | null) {
-  return value
-    ? new Intl.DateTimeFormat("ko-KR", {
-        timeZone: "Asia/Seoul",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date(value))
-    : "";
-}
+export { formatDate } from "@/lib/format-date";
 export function safeHref(value?: string) {
   return value &&
     (/^https?:\/\//i.test(value) ||

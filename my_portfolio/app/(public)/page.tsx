@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { connection, after } from "next/server";
 import { publicHome, homePosts } from "@/lib/public-data";
 import { HomeView } from "@/components/public/home";
@@ -18,24 +17,15 @@ export async function generateMetadata(): Promise<Metadata> {
     },
   };
 }
-async function HomeContent() {
+export default async function Page() {
   await connection();
   const home = await publicHome();
-  const posts = await homePosts(home);
-  const activity = home.github ? await githubActivity(home.github) : undefined;
+  const [posts, activity] = await Promise.all([
+    homePosts(home),
+    home.github ? githubActivity(home.github) : undefined,
+  ]);
   if (home.github) after(() => refreshGithub(home.github));
   return <HomeView home={home} {...posts} activity={activity} />;
 }
-export default function Page() {
-  return (
-    <Suspense
-      fallback={
-        <p className="muted" role="status">
-          포트폴리오를 불러오는 중입니다…
-        </p>
-      }
-    >
-      <HomeContent />
-    </Suspense>
-  );
-}
+
+export const instant = false;

@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ListPage, type Search } from "@/components/public/pages";
 export async function generateMetadata(props: {
@@ -12,9 +11,7 @@ export async function generateMetadata(props: {
   };
 }
 export default function Page(props: { searchParams: Search }) {
-  return (
-    <Suspense fallback={<p role="status">목록을 불러오는 중…</p>}>
-      <ListPage kind="PROJECT" searchParams={props.searchParams} />
-    </Suspense>
-  );
+  return <ListPage kind="PROJECT" searchParams={props.searchParams} />;
 }
+
+export const instant = false;

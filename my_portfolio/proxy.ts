@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { db } from "@/lib/prisma";
+import { pool } from "@/lib/postgres";
 
 // Status/address gate before streaming begins. Data loaders still check publication state.
 export async function proxy(request: NextRequest) {
@@ -7,20 +7,17 @@ export async function proxy(request: NextRequest) {
   if (!slug) return NextResponse.next();
   const kind = section === "projects" ? "PROJECT" : "BLOG";
   try {
-    const address = await db.slug.findUnique({
-      where: { kind_value: { kind, value: decodeURIComponent(slug) } },
-      select: {
-        published: true,
-        content: {
-          select: { state: true, published: { select: { data: true } } },
-        },
-      },
-    });
-    if (
-      !address?.published ||
-      address.content.state !== "PUBLISHED" ||
-      !address.content.published
-    ) {
+    const { rows } = await pool.query<{ slug: string }>(
+      `SELECT r.data->>'slug' AS slug
+       FROM "Slug" s
+       JOIN "Content" c ON c.id = s."contentId" AND c.kind = s.kind
+       JOIN "Revision" r ON r.id = c."publishedId"
+       WHERE s.kind = $1 AND s.value = $2 AND s.published
+         AND c.state = 'PUBLISHED'`,
+      [kind, decodeURIComponent(slug)],
+    );
+    const current = rows[0]?.slug;
+    if (!current) {
       return NextResponse.rewrite(
         new URL("/__portfolio_not_found", request.url),
         {
@@ -29,7 +26,6 @@ export async function proxy(request: NextRequest) {
         },
       );
     }
-    const current = (address.content.published.data as { slug: string }).slug;
     if (current !== slug)
       return NextResponse.redirect(
         new URL(`/${section}/${current}`, request.url),

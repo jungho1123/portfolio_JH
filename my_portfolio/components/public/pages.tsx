@@ -5,7 +5,6 @@ import {
   publicList,
   publicTaxons,
   publicPost,
-  relatedPosts,
   filtersFromRecord,
 } from "@/lib/public-data";
 import type { PostKind } from "@/lib/schemas";
@@ -73,6 +72,5 @@ export async function DetailPage(props: { kind: PostKind; slug: string }) {
   const base = props.kind === "PROJECT" ? "/projects" : "/blog";
   if (post.data.slug !== props.slug)
     permanentRedirect(`${base}/${post.data.slug}`);
-  const adjacent = await relatedPosts(post);
-  return <DetailView post={post} base={base} adjacent={adjacent} />;
+  return <DetailView post={post} base={base} showRelated />;
 }
