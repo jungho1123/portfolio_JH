@@ -9,16 +9,16 @@ import type { GithubActivity } from "@/lib/github";
 import type { SectionLink } from "@/components/public/header";
 export function sectionLinks(
   home: HomeData,
-  projects: PostSummary[],
-  blogs: PostSummary[],
+  hasProjects: boolean,
+  hasBlogs: boolean,
 ): SectionLink[] {
   return [
     { id: "about", label: "About me", show: !!home.about },
     { id: "education", label: "Education", show: !!home.education.length },
     { id: "stack", label: "Stack", show: !!home.stack.length },
     { id: "experience", label: "Experience", show: !!home.experience.length },
-    { id: "projects", label: "Projects", show: !!projects.length },
-    { id: "blog", label: "Blog", show: !!blogs.length },
+    { id: "projects", label: "Projects", show: hasProjects },
+    { id: "blog", label: "Blog", show: hasBlogs },
   ]
     .filter((s) => s.show)
     .map(({ id, label }) => ({ id, label }));

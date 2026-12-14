@@ -1,9 +1,31 @@
+import { cacheLife } from "next/cache";
 import { currentAdmin } from "@/lib/admin";
 import { accessibleMedia, mediaBytes } from "@/lib/media";
 import { get } from "@vercel/blob";
 import sharp from "sharp";
 import { errorResponse, fail } from "@/lib/errors";
 import { SVG_MIME } from "@/lib/image-formats";
+
+async function resize(pathname: string, width: number) {
+  const output = await sharp(await mediaBytes(pathname))
+    .rotate()
+    .resize({
+      width: Math.max(32, Math.min(1600, width)),
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 82 })
+    .toBuffer();
+  return new Uint8Array(output);
+}
+
+// Blob paths are unique and cannot be overwritten. Cache only the bytes of
+// standard variants. Access decisions and HTTP responses are never cached.
+async function thumbnail(pathname: string, width: number) {
+  "use cache";
+  cacheLife("hours");
+  return resize(pathname, width);
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -11,7 +33,8 @@ export async function GET(
   try {
     const { id } = await context.params;
     // A public request needs no auth initialization; only fall back to session for nonpublic files.
-    let media = await accessibleMedia(id, false);
+    const published = await accessibleMedia(id, false);
+    let media = published;
     if (!media && (await currentAdmin()))
       media = await accessibleMedia(id, true);
     if (!media) fail(404, "파일을 찾을 수 없습니다.");
@@ -29,16 +52,11 @@ export async function GET(
       }),
     };
     if (width && !svg && media.mime.startsWith("image/")) {
-      const bytes = await mediaBytes(media.pathname);
-      const output = await sharp(bytes)
-        .rotate()
-        .resize({
-          width: Math.max(32, Math.min(1600, width)),
-          withoutEnlargement: true,
-        })
-        .webp({ quality: 82 })
-        .toBuffer();
-      return new Response(new Uint8Array(output), {
+      const bytes =
+        published && [320, 800, 1400].includes(width)
+          ? await thumbnail(media.pathname, width)
+          : await resize(media.pathname, width);
+      return new Response(bytes, {
         headers: { ...headers, "Content-Type": "image/webp" },
       });
     }

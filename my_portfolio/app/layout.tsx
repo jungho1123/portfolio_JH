@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Theme } from "@/components/ui/theme";
-import "@fontsource-variable/noto-sans-kr";
 import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL(

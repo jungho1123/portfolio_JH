@@ -1,8 +1,18 @@
 /* eslint-disable @next/next/no-img-element -- Access-checked media routes resize images without a public optimizer cache. */
 "use client";
+import { useLinkStatus } from "next/link";
 import { useEffect, useState } from "react";
 import { ArrowUp, Check, Copy, ArrowLeft, X, Expand } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
+export function PostPending() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span role="status" className="small muted">
+      불러오는 중…
+    </span>
+  ) : null;
+}
+
 export function BackToTop() {
   const [visible, setVisible] = useState(false);
   useEffect(() => {

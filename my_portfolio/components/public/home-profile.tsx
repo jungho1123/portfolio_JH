@@ -49,6 +49,7 @@ export function HomeProfile(props: {
             <img
               src={`/media/${props.home.photoId}?w=320`}
               alt={`${props.home.name} 프로필`}
+              fetchPriority="high"
               width={144}
               height={144}
             />

@@ -1,7 +1,8 @@
 /* eslint-disable @next/next/no-img-element -- Access-checked media routes resize images without a public optimizer cache. */
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { formatDate } from "@/lib/schemas";
+import { formatDate } from "@/lib/format-date";
+import { PostPending } from "@/components/public/actions";
 import type { PostSummary } from "@/lib/public-data";
 export function PostCard(props: { post: PostSummary; index?: number }) {
   const base = props.post.kind === "PROJECT" ? "/projects" : "/blog";
@@ -11,6 +12,7 @@ export function PostCard(props: { post: PostSummary; index?: number }) {
     >
       {props.post.data.imageId && (
         <Link
+          prefetch={false}
           href={`${base}/${props.post.data.slug}`}
           tabIndex={-1}
           aria-hidden="true"
@@ -36,8 +38,13 @@ export function PostCard(props: { post: PostSummary; index?: number }) {
               : formatDate(props.post.firstPublishedAt)}
           </span>
         </div>
-        <Link href={`${base}/${props.post.data.slug}`} className="card-title">
+        <Link
+          prefetch={false}
+          href={`${base}/${props.post.data.slug}`}
+          className="card-title"
+        >
           <h3>{props.post.data.title}</h3>
+          <PostPending />
           <ArrowUpRight size={20} />
         </Link>
         {props.post.data.summary && (

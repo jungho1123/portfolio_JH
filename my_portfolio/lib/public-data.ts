@@ -1,37 +1,50 @@
-import { cacheLife, cacheTag } from "next/cache";
+import { cache } from "react";
 import { db } from "@/lib/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import {
   emptyHome,
   homeSchema,
   postSchema,
+  type HomeData,
   type PostKind,
   type PostData,
 } from "@/lib/schemas";
 import { fail } from "@/lib/errors";
 import { z } from "zod";
 
-export async function publicSnapshot(revisionId: string) {
-  "use cache";
-  cacheTag("portfolio");
-  cacheLife("hours");
-  const revision = await db.revision.findUnique({
-    where: { id: revisionId },
-    select: { data: true },
-  });
-  return revision?.data ?? null;
-}
-// Every request checks the current pointer/visibility before reading cached immutable snapshot data.
+// Share a single published snapshot between layout, metadata and page for
+// this request only. Header links need existence checks, not every card.
+export const publicSections = cache(async () => {
+  const [row] = await db.$queryRaw<
+    { data: unknown; projects: boolean; blogs: boolean }[]
+  >`
+    SELECT r.data,
+      EXISTS (
+        SELECT 1 FROM "Content" p
+        WHERE p.kind = 'PROJECT' AND p.state = 'PUBLISHED'
+          AND p."publishedId" IS NOT NULL
+          AND p.id IN (SELECT jsonb_array_elements_text(r.data->'featuredIds'))
+      ) AS projects,
+      EXISTS (
+        SELECT 1 FROM "Content" b
+        WHERE b.kind = 'BLOG' AND b.state = 'PUBLISHED'
+          AND b."publishedId" IS NOT NULL
+      ) AS blogs
+    FROM "Content" c JOIN "Revision" r ON r.id = c."publishedId"
+    WHERE c.id = 'home' AND c.state = 'PUBLISHED'
+  `;
+  const home = row ? homeSchema.parse(row.data) : emptyHome();
+  return {
+    home,
+    hasProjects: home.projectCount > 0 && !!row?.projects,
+    hasBlogs: home.blogCount > 0 && !!row?.blogs,
+  };
+});
+
 export async function publicHome() {
-  const home = await db.content.findFirst({
-    where: { id: "home", state: "PUBLISHED" },
-    select: { publishedId: true },
-  });
-  const data = home?.publishedId
-    ? await publicSnapshot(home.publishedId)
-    : null;
-  return data ? homeSchema.parse(data) : emptyHome();
+  return (await publicSections()).home;
 }
+
 export type PublicPost = {
   id: string;
   kind: PostKind;
@@ -55,30 +68,47 @@ export type PostSummary = Omit<PublicPost, "data"> & {
     | "technologies"
   >;
 };
-const projection = {
-  id: true,
-  kind: true,
-  firstPublishedAt: true,
-  lastPublishedAt: true,
-  createdAt: true,
-  published: {
-    select: {
-      data: true,
-      taxonomies: {
-        select: { taxon: { select: { id: true, name: true, type: true } } },
-      },
-    },
-  },
-} as const;
-type Row = Prisma.ContentGetPayload<{ select: typeof projection }>;
+type Row = {
+  id: string;
+  kind: PostKind;
+  firstPublishedAt: Date;
+  lastPublishedAt: Date;
+  createdAt: Date;
+  data: unknown;
+  taxons: { id: string; name: string; type: string }[];
+};
+
+// A single round trip reads the visible revision and its current taxonomy.
+// Keep long Markdown bodies in PostgreSQL for every card-only query.
+function publishedRows(
+  kind: PostKind,
+  clause: Prisma.Sql,
+  view: "summary" | "detail" = "summary",
+) {
+  const data =
+    view === "detail" ? Prisma.sql`r.data` : Prisma.sql`r.data - 'markdown'`;
+  return db.$queryRaw<Row[]>`
+    SELECT c.id, c.kind, c."firstPublishedAt", c."lastPublishedAt", c."createdAt",
+      ${data} AS data,
+      ARRAY(
+        SELECT jsonb_build_object('id', t.id, 'name', t.name, 'type', t.type)
+        FROM "RevisionTaxon" rt JOIN "Taxon" t ON t.id = rt."taxonId"
+        WHERE rt."revisionId" = r.id ORDER BY t.id
+      ) AS taxons
+    FROM "Content" c JOIN "Revision" r ON r.id = c."publishedId"
+    WHERE c.kind = ${kind}::"ContentKind" AND c.state = 'PUBLISHED'
+    ${clause}
+  `;
+}
+
 function dto(row: Row): PublicPost {
-  const data = postSchema.parse(row.published!.data);
-  const taxons = row.published!.taxonomies.map((t) => t.taxon);
+  const data = postSchema.parse(row.data);
+  const taxons = row.taxons;
   return {
     id: row.id,
-    kind: row.kind as PostKind,
-    firstPublishedAt: row.firstPublishedAt!.toISOString(),
-    lastPublishedAt: row.lastPublishedAt!.toISOString(),
+    kind: row.kind,
+    firstPublishedAt: row.firstPublishedAt.toISOString(),
+    lastPublishedAt: row.lastPublishedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     data,
     category: taxons.find((t) => t.type === "CATEGORY") ?? null,
@@ -138,23 +168,18 @@ export function filtersFromRecord(
 }
 export async function publicList(kind: PostKind, input: ListFilters) {
   const filters = filterSchema.parse(input);
-  const conditions: Prisma.ContentWhereInput[] = [
-    { kind, state: "PUBLISHED", publishedId: { not: null } },
+  const hasTaxon = (id: string, type: string) => Prisma.sql`
+    AND EXISTS (
+      SELECT 1 FROM "RevisionTaxon" rt JOIN "Taxon" t ON t.id = rt."taxonId"
+      WHERE rt."revisionId" = c."publishedId" AND t.id = ${id}
+        AND t.type = ${type} AND t.kind = c.kind
+    )`;
+  const conditions = [
+    ...(filters.category ? [hasTaxon(filters.category, "CATEGORY")] : []),
+    ...[...new Set(filters.tags)].map((id) => hasTaxon(id, "TAG")),
   ];
-  if (filters.category)
-    conditions.push({
-      published: {
-        taxonomies: {
-          some: { taxon: { id: filters.category, type: "CATEGORY", kind } },
-        },
-      },
-    });
-  for (const id of [...new Set(filters.tags)])
-    conditions.push({
-      published: { taxonomies: { some: { taxon: { id, type: "TAG", kind } } } },
-    });
-  const base: Prisma.ContentWhereInput = { AND: conditions };
-  const total = await db.content.count({ where: base });
+  const base = conditions.length ? Prisma.join(conditions, " ") : Prisma.empty;
+  let after = Prisma.empty;
   if (filters.cursor) {
     let cursor: { date: string; id: string; signature: string };
     try {
@@ -163,27 +188,34 @@ export async function publicList(kind: PostKind, input: ListFilters) {
       fail(400, "잘못된 추가 조회 기준입니다.");
     }
     if (
+      !cursor ||
+      typeof cursor.id !== "string" ||
+      typeof cursor.date !== "string" ||
       cursor.signature !== filterSignature(kind, filters) ||
       !cursor.id ||
       isNaN(Date.parse(cursor.date))
     )
       fail(400, "목록 조건이 변경되었습니다. 처음부터 다시 조회하세요.");
-    const cmp = filters.sort === "newest" ? "lt" : "gt";
-    conditions.push({
-      OR: [
-        { firstPublishedAt: { [cmp]: new Date(cursor.date) } },
-        { firstPublishedAt: new Date(cursor.date), id: { [cmp]: cursor.id } },
-      ],
-    });
+    const cmp = filters.sort === "newest" ? Prisma.sql`<` : Prisma.sql`>`;
+    after = Prisma.sql`AND (c."firstPublishedAt", c.id) ${cmp}
+      (${new Date(cursor.date)}::timestamp, ${cursor.id})`;
   }
-  const dir = filters.sort === "newest" ? "desc" : "asc";
-  const rows = await db.content.findMany({
-    where: { AND: conditions },
-    select: projection,
-    orderBy: [{ firstPublishedAt: dir }, { id: dir }],
-    take: 13,
-    skip: filters.cursor ? 0 : (filters.page - 1) * 12,
-  });
+  const dir = filters.sort === "newest" ? Prisma.sql`DESC` : Prisma.sql`ASC`;
+  const [[{ total }], rows] = await Promise.all([
+    db.$queryRaw<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM "Content" c
+      WHERE c.kind = ${kind}::"ContentKind" AND c.state = 'PUBLISHED'
+        AND c."publishedId" IS NOT NULL ${base}
+    `,
+    publishedRows(
+      kind,
+      Prisma.sql`
+        ${base} ${after}
+        ORDER BY c."firstPublishedAt" ${dir}, c.id ${dir}
+        LIMIT 13 OFFSET ${filters.cursor ? 0 : (filters.page - 1) * 12}
+      `,
+    ),
+  ]);
   const items = rows.slice(0, 12).map(dto).map(summarize);
   const last = items.at(-1);
   const nextCursor =
@@ -222,88 +254,82 @@ export async function publicTaxons(kind: PostKind) {
     orderBy: { name: "asc" },
   });
 }
-export async function publicPost(kind: PostKind, slug: string) {
-  const address = await db.slug.findUnique({
-    where: { kind_value: { kind, value: slug } },
-    select: { published: true, content: { select: projection } },
-  });
-  if (!address?.published) return null;
-  // projection intentionally excludes state; check visibility in a separate constrained query.
-  const row = await db.content.findFirst({
-    where: {
-      id: address.content.id,
-      state: "PUBLISHED",
-      publishedId: { not: null },
-    },
-    select: projection,
-  });
+export const publicPost = cache(async (kind: PostKind, slug: string) => {
+  const [row] = await publishedRows(
+    kind,
+    Prisma.sql`
+      AND c.id = (
+        SELECT "contentId" FROM "Slug"
+        WHERE kind = ${kind}::"ContentKind" AND value = ${slug} AND published
+      )
+    `,
+    "detail",
+  );
   return row ? dto(row) : null;
-}
+});
+
 export async function relatedPosts(post: PublicPost) {
   const ids = [post.category?.id, ...post.tags.map((t) => t.id)].filter(
     (x): x is string => !!x,
   );
-  const related = ids.length
-    ? await db.content.findMany({
-        where: {
-          kind: post.kind,
-          state: "PUBLISHED",
-          id: { not: post.id },
-          published: { taxonomies: { some: { taxonId: { in: ids } } } },
-        },
-        select: projection,
-        orderBy: [{ firstPublishedAt: "desc" }, { id: "desc" }],
-        take: 3,
-      })
-    : [];
-  const date = new Date(post.firstPublishedAt);
-  const adjacent = async (cmp: "lt" | "gt", dir: "asc" | "desc") => {
-    const row = await db.content.findFirst({
-      where: {
-        kind: post.kind,
-        state: "PUBLISHED",
-        OR: [
-          { firstPublishedAt: { [cmp]: date } },
-          { firstPublishedAt: date, id: { [cmp]: post.id } },
-        ],
-      },
-      select: projection,
-      orderBy: [{ firstPublishedAt: dir }, { id: dir }],
-    });
-    return row ? summarize(dto(row)) : null;
-  };
+  const anchor = Prisma.sql`(${new Date(post.firstPublishedAt)}::timestamp, ${post.id})`;
+  const [related, [previous], [next]] = await Promise.all([
+    ids.length
+      ? publishedRows(
+          post.kind,
+          Prisma.sql`
+            AND c.id <> ${post.id} AND EXISTS (
+              SELECT 1 FROM "RevisionTaxon" rt WHERE rt."revisionId" = r.id
+              AND rt."taxonId" IN (${Prisma.join(ids)})
+            )
+            ORDER BY c."firstPublishedAt" DESC, c.id DESC LIMIT 3
+          `,
+        )
+      : [],
+    publishedRows(
+      post.kind,
+      Prisma.sql`
+        AND (c."firstPublishedAt", c.id) < ${anchor}
+        ORDER BY c."firstPublishedAt" DESC, c.id DESC LIMIT 1
+      `,
+    ),
+    publishedRows(
+      post.kind,
+      Prisma.sql`
+        AND (c."firstPublishedAt", c.id) > ${anchor}
+        ORDER BY c."firstPublishedAt", c.id LIMIT 1
+      `,
+    ),
+  ]);
   return {
     related: related.map(dto).map(summarize),
-    previous: await adjacent("lt", "desc"),
-    next: await adjacent("gt", "asc"),
+    previous: previous ? summarize(dto(previous)) : null,
+    next: next ? summarize(dto(next)) : null,
   };
 }
-export async function homePosts(home: ReturnType<typeof homeSchema.parse>) {
-  const projects =
+
+export async function homePosts(home: HomeData) {
+  const [projects, blogs] = await Promise.all([
     home.projectCount && home.featuredIds.length
-      ? await db.content.findMany({
-          where: {
-            id: { in: home.featuredIds },
-            kind: "PROJECT",
-            state: "PUBLISHED",
-            publishedId: { not: null },
-          },
-          select: projection,
-        })
-      : [];
+      ? publishedRows(
+          "PROJECT",
+          Prisma.sql`AND c.id IN (${Prisma.join(home.featuredIds)})`,
+        )
+      : [],
+    home.blogCount
+      ? publishedRows(
+          "BLOG",
+          Prisma.sql`
+            ORDER BY c."firstPublishedAt" DESC, c.id DESC LIMIT ${home.blogCount}
+          `,
+        )
+      : [],
+  ]);
   const sorted = home.featuredIds
     .flatMap((id) => {
       const row = projects.find((p) => p.id === id);
       return row ? [summarize(dto(row))] : [];
     })
     .slice(0, home.projectCount);
-  const blogs = home.blogCount
-    ? await db.content.findMany({
-        where: { kind: "BLOG", state: "PUBLISHED", publishedId: { not: null } },
-        select: projection,
-        orderBy: [{ firstPublishedAt: "desc" }, { id: "desc" }],
-        take: home.blogCount,
-      })
-    : [];
   return { projects: sorted, blogs: blogs.map(dto).map(summarize) };
 }
