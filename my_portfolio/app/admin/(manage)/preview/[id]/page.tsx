@@ -41,6 +41,7 @@ async function Preview(props: { params: Promise<{ id: string }> }) {
       </p>
       <div className="preview-frame">
         <DetailView
+          preview
           base={content.kind === "PROJECT" ? "/projects" : "/blog"}
           post={{
             id: content.id,

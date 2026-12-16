@@ -86,6 +86,15 @@ async function fetchListing(
   return result;
 }
 
+function savedListing(key: string): { pages?: number; scroll?: number } | null {
+  try {
+    const saved = sessionStorage.getItem(key);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function usePublicListing(
   kind: PostKind,
   initial: ListingPage,
@@ -97,6 +106,7 @@ export function usePublicListing(
   const error = loadState.status === "failed" ? loadState.message : "";
   const sentinel = useRef<HTMLDivElement>(null);
   const session = useRef<ListSession | null>(null);
+  const wasActive = useRef(false);
   // Query strings are semantic configuration; callback identity owns no requests.
   const query = listParams(kind, filters).toString();
   const storageKey = `portfolio:list:${JSON.stringify([kind, filters.sort, filters.category, filters.tags, filters.page])}`;
@@ -108,8 +118,8 @@ export function usePublicListing(
       active: true,
       key: storageKey,
       query,
-      cursor: null,
-      ready: false,
+      cursor: initial.nextCursor,
+      ready: !wasActive.current && !savedListing(storageKey),
       request: null,
       pages: 1,
       restorePending: false,
@@ -121,8 +131,7 @@ export function usePublicListing(
     // cleanup, so persist the last position observed while the list was active.
     let position = scrollY;
     const save = () => {
-      // Strict Mode's initial cleanup must not replace a saved multi-page list with page one.
-      if (!scope.ready) return;
+      if (!scope.ready || !wasActive.current) return;
       try {
         sessionStorage.setItem(
           storageKey,
@@ -155,10 +164,7 @@ export function usePublicListing(
       };
       setLoadState({ status: "loading", operation: "restore" });
       try {
-        let saved: { pages?: number; scroll?: number } = {};
-        try {
-          saved = JSON.parse(sessionStorage.getItem(storageKey) || "{}");
-        } catch {}
+        const saved = savedListing(storageKey) ?? {};
         // In-session revalidation must include pages loaded since the last scroll event.
         const count = Math.min(Math.max(saved.pages || 1, scope.pages), 10000);
         let result = await fetchListing(
@@ -204,7 +210,6 @@ export function usePublicListing(
         if (scope.frame === null) complete();
       }
     };
-    void scope.restore();
     const onPageShow = (e: PageTransitionEvent) => {
       if (e.persisted) void scope.restore();
     };
@@ -226,7 +231,18 @@ export function usePublicListing(
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("scroll", onScroll);
     };
-  }, [storageKey, query]);
+  }, [storageKey, query, initial.nextCursor]);
+
+  // A fresh server render already has page one and its cursor. Revalidate
+  // saved sessions and returning Activities, skipping Strict Mode's replay.
+  useEffect(() => {
+    const scope = session.current;
+    queueMicrotask(() => {
+      if (!scope?.active) return;
+      wasActive.current = true;
+      if (!scope.ready && !scope.request) void scope.restore();
+    });
+  }, [storageKey, query, initial.nextCursor]);
 
   async function loadMore() {
     const scope = session.current;

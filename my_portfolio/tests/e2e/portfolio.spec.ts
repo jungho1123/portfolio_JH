@@ -127,12 +127,7 @@ test("lists paginate on server, filter in URL, and restore loaded list and scrol
     if (url.pathname === "/api/public/posts" && url.searchParams.has("cursor"))
       cursorRequests.push(request.url());
   });
-  const hydrated = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/public/posts?") && response.ok(),
-  );
   await page.goto("/blog");
-  await hydrated;
   await expect(sentinel.getByRole("status")).toHaveCount(0);
   await expect(cards).toHaveCount(12);
   const additional = page.waitForResponse(
@@ -159,6 +154,7 @@ test("lists paginate on server, filter in URL, and restore loaded list and scrol
   expect(scroll).toBeGreaterThan(200);
   await last.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
+  await expect(page.locator("#main")).toBeVisible();
   // Activity cleanup must save the list's position before navigation resets it.
   expect(
     await page.evaluate(() =>
@@ -174,6 +170,7 @@ test("lists paginate on server, filter in URL, and restore loaded list and scrol
   await page.getByRole("link", { name: "목록으로 돌아가기" }).click();
   await expect(page).toHaveURL(/\/blog$/);
   await restored;
+  await expect(page.locator("#main")).toBeVisible();
   await expect(sentinel.getByRole("status")).toHaveCount(0);
   await expect(cards).toHaveCount(24);
   expect(
@@ -209,6 +206,21 @@ test("lists paginate on server, filter in URL, and restore loaded list and scrol
   await page.getByRole("button", { name: "테스트 태그", exact: true }).click();
   await expect(page).toHaveURL(/tag=/);
 });
+test("missing blog and project documents return an HTTP 404 before streaming", async ({
+  request,
+}) => {
+  for (const url of ["/blog/project-1", "/projects/blog-1"]) {
+    const response = await request.get(url, { maxRedirects: 0 });
+    expect(response.status()).toBe(404);
+    expect(await response.text()).not.toContain("테스트 본문");
+    const head = await request.head(url, {
+      maxRedirects: 0,
+      headers: { "User-Agent": "" },
+    });
+    expect(head.status()).toBe(404);
+  }
+});
+
 test("detail markdown, table of contents, copy and share controls", async ({
   page,
   context,
@@ -335,6 +347,9 @@ test("SEO excludes draft and private data; trash restoration remains private; ex
     },
   });
   created = await put.json();
+  expect((await page.request.get("/blog/security-lifecycle")).status()).toBe(
+    404,
+  );
   expect(await (await page.request.get("/sitemap.xml")).text()).not.toContain(
     "security-lifecycle",
   );
@@ -366,6 +381,23 @@ test("SEO excludes draft and private data; trash restoration remains private; ex
       });
       expect(old.status()).toBe(308);
       expect(old.headers().location).toContain("/blog/security-lifecycle-new");
+      const head = await page.request.head("/blog/security-lifecycle", {
+        maxRedirects: 0,
+        headers: { "User-Agent": "" },
+      });
+      expect(head.status()).toBe(308);
+      expect(head.headers().location).toContain("/blog/security-lifecycle-new");
+      const current = await page.request.get("/blog/security-lifecycle-new");
+      expect(current.status()).toBe(200);
+      expect(await current.text()).toContain("보안 검증 글");
+    } else if (action === "private") {
+      for (const slug of ["security-lifecycle", "security-lifecycle-new"]) {
+        const hidden = await page.request.get(`/blog/${slug}`, {
+          maxRedirects: 0,
+        });
+        expect(hidden.status()).toBe(404);
+        expect(await hidden.text()).not.toContain("보안 검증 글");
+      }
     }
   }
   expect(created.state).toBe("PRIVATE");

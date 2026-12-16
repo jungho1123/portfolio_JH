@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { ListPage, type Search } from "@/components/public/pages";
+import { ListPage, type Search } from "@/components/public/list-page";
 export async function generateMetadata(props: {
   searchParams: Search;
 }): Promise<Metadata> {

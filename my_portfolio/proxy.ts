@@ -1,48 +1,23 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { pool } from "@/lib/postgres";
 
-// Status/address gate before streaming begins. Data loaders still check publication state.
-export async function proxy(request: NextRequest) {
-  const [, section, slug] = request.nextUrl.pathname.split("/");
-  if (!slug) return NextResponse.next();
-  const kind = section === "projects" ? "PROJECT" : "BLOG";
-  try {
-    const { rows } = await pool.query<{ slug: string }>(
-      `SELECT r.data->>'slug' AS slug
-       FROM "Slug" s
-       JOIN "Content" c ON c.id = s."contentId" AND c.kind = s.kind
-       JOIN "Revision" r ON r.id = c."publishedId"
-       WHERE s.kind = $1 AND s.value = $2 AND s.published
-         AND c.state = 'PUBLISHED'`,
-      [kind, decodeURIComponent(slug)],
-    );
-    const current = rows[0]?.slug;
-    if (!current) {
-      return NextResponse.rewrite(
-        new URL("/__portfolio_not_found", request.url),
-        {
-          status: 404,
-          headers: { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
-        },
-      );
-    }
-    if (current !== slug)
-      return NextResponse.redirect(
-        new URL(`/${section}/${current}`, request.url),
-        308,
-      );
-    return NextResponse.next();
-  } catch {
-    return new NextResponse(
-      "페이지를 불러오지 못했습니다. 잠시 후 다시 시도하세요.",
-      {
-        status: 503,
-        headers: {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
-        },
-      },
-    );
-  }
+// Next skips htmlLimitedBots for an absent or empty User-Agent. Supply one
+// only for those clients so detail GET/HEAD requests also receive 404/308.
+export function proxy(request: NextRequest) {
+  if (request.headers.get("user-agent")) return NextResponse.next();
+  const headers = new Headers(request.headers);
+  headers.set("user-agent", "unknown");
+  return NextResponse.next({ request: { headers } });
 }
-export const config = { matcher: ["/projects/:slug", "/blog/:slug"] };
+
+export const config = {
+  matcher: [
+    {
+      source: "/blog/:slug",
+      missing: [{ type: "header", key: "user-agent" }],
+    },
+    {
+      source: "/projects/:slug",
+      missing: [{ type: "header", key: "user-agent" }],
+    },
+  ],
+};

@@ -111,6 +111,7 @@ test("draft isolation, atomic publishing, optimistic conflicts, slug visibility 
   assert.equal(await db.content.findUnique({ where: { id } }), null);
 });
 test("home draft snapshots and media references protect the public snapshot", async () => {
+  const { accessibleMedia } = await import("../../lib/media-read");
   let home = await content.ensureHome();
   const media = await db.media.create({
     data: {
@@ -127,6 +128,11 @@ test("home draft snapshots and media references protect the public snapshot", as
     job: "테스트 개발자",
     photoId: media.id,
   });
+  assert.equal(await accessibleMedia(media.id, false), null);
+  assert.equal(
+    (await accessibleMedia(media.id, true))?.pathname,
+    media.pathname,
+  );
   assert.equal(
     await db.mediaUse.count({
       where: {
@@ -147,6 +153,10 @@ test("home draft snapshots and media references protect the public snapshot", as
     "테스트 관리자",
   );
   assert.equal(
+    (await accessibleMedia(media.id, false))?.pathname,
+    media.pathname,
+  );
+  assert.equal(
     await db.mediaUse.count({
       where: {
         mediaId: media.id,
@@ -158,6 +168,16 @@ test("home draft snapshots and media references protect the public snapshot", as
   await assert.rejects(db.media.delete({ where: { id: media.id } }));
   home = (await content.transitionContent(home.id, home.revision, "discard"))!;
   assert.equal((home.draft!.data as { name: string }).name, "테스트 관리자");
+  home = await content.saveDraft(home.id, home.revision, {
+    ...(home.draft!.data as object),
+    photoId: null,
+  });
+  await content.publishContent(home.id, home.revision);
+  assert.equal(await accessibleMedia(media.id, false), null);
+  assert.equal(
+    (await accessibleMedia(media.id, true))?.pathname,
+    media.pathname,
+  );
 });
 
 test("SVG media accepts its extension and becomes ready after validating the private blob", async (t) => {
@@ -170,6 +190,8 @@ test("SVG media accepts its extension and becomes ready after validating the pri
   });
   const pending = await pendingMedia("diagram.SVG", SVG_MIME, svg.length);
   assert.equal(pending.status, "PENDING");
+  const { accessibleMedia } = await import("../../lib/media-read");
+  assert.equal(await accessibleMedia(pending.id, true), null);
 
   const token = process.env.BLOB_READ_WRITE_TOKEN;
   const dispatcher = getGlobalDispatcher();
@@ -223,7 +245,20 @@ test("keyset pages handle equal dates, removal, sorting and AND category/tag fil
     tags: [a.id, b.id],
     page: 1,
   };
-  const first = await queries.publicList("BLOG", filters);
+  const listing = await queries.publicListing("BLOG", filters);
+  const first = listing.initial;
+  assert.ok(listing.taxons.some((taxon) => taxon.id === b.id));
+  assert.equal(first.items[0].firstPublishedAt, "2026-01-01T00:00:00.000Z");
+  assert.deepEqual(first, await queries.publicList("BLOG", filters));
+  const beyondEnd = await queries.publicListing("BLOG", {
+    ...filters,
+    page: 4,
+  });
+  assert.deepEqual(beyondEnd.initial, {
+    total: 25,
+    items: [],
+    nextCursor: null,
+  });
   assert.equal(first.total, 25);
   assert.equal(first.items.length, 12);
   // Removing the last row of page one does not invalidate the keyset cursor.
@@ -290,15 +325,20 @@ test("published cards, navigation and adjacent links exclude hidden projects eve
     ...(home.draft!.data as object),
     name: "테스트 프로필",
     job: "개발자",
+    about: "프로필 소개",
     featuredIds: [ids[1], ids[2], ids[0], ids[3]],
     projectCount: 2,
     blogCount: 0,
   });
   await content.publishContent(home.id, home.revision);
-  const sections = await queries.publicSections();
-  assert.equal(sections.hasBlogs, false);
-  assert.equal(sections.hasProjects, true);
-  const cards = await queries.homePosts(sections.home);
+  const cards = await queries.publicHomePage();
+  assert.deepEqual(cards.sections, await queries.publicSections());
+  assert.equal(cards.sections.hasBlogs, false);
+  assert.equal(cards.sections.hasAbout, true);
+  assert.equal(cards.sections.hasProjects, true);
+  assert.deepEqual(cards.blogs, []);
+  const preview = await queries.homePosts(cards.home);
+  assert.deepEqual(cards.projects, preview.projects);
   assert.deepEqual(
     cards.projects.map((p) => p.id),
     [ids[2], ids[0]],
@@ -310,7 +350,9 @@ test("published cards, navigation and adjacent links exclude hidden projects eve
   assert.equal(post?.category?.id, cat.id);
   assert.equal(post?.tags[0]?.name, tag.name);
   assert.equal(await queries.publicPost("BLOG", slug), null);
-  const links = await queries.relatedPosts(post!);
+  assert.deepEqual(post!.sections, cards.sections);
+  assert.equal(post!.firstPublishedAt, "2026-02-01T00:00:00.000Z");
+  const links = post!.adjacent;
   assert.equal(links.previous?.id, ids[0]);
   assert.equal(links.next?.id, ids[3]);
   assert.deepEqual(
@@ -322,6 +364,7 @@ test("published cards, navigation and adjacent links exclude hidden projects eve
     data: { state: "PRIVATE" },
   });
   assert.equal((await queries.publicSections()).hasProjects, false);
+  assert.deepEqual((await queries.publicHomePage()).projects, []);
   assert.equal(await queries.publicPost("PROJECT", slug), null);
 });
 
@@ -355,8 +398,12 @@ test("draft-only classifications and slug reservations stay out of public interf
     slug: "draft-reserved-slug",
     tagIds: [hidden.id],
   });
+  const listing = await queries.publicListing(
+    "BLOG",
+    queries.parseFilters(new URLSearchParams()),
+  );
   assert.equal(
-    (await queries.publicTaxons("BLOG")).some((t) => t.id === hidden.id),
+    listing.taxons.some((t) => t.id === hidden.id),
     false,
   );
   assert.equal(await queries.publicPost("BLOG", "draft-reserved-slug"), null);
@@ -370,7 +417,18 @@ test("draft-only classifications and slug reservations stay out of public interf
 });
 
 test("GitHub activity excludes private repositories, caches successes and survives API failure", async () => {
-  const { refreshGithub, githubActivity } = await import("../../lib/github");
+  const { refreshGithub } = await import("../../lib/github-refresh");
+  let home = await content.ensureHome();
+  home = await content.saveDraft(home.id, home.revision, {
+    ...(home.draft!.data as object),
+    name: "기여 달력",
+    job: "개발자",
+    github: "fixture-public-activity",
+  });
+  await content.publishContent(home.id, home.revision);
+  const pending = await queries.publicHomePage();
+  assert.equal(pending.refreshDue, true);
+  assert.deepEqual(pending.activity?.days, []);
   const originalFetch = globalThis.fetch;
   const originalToken = process.env.GITHUB_TOKEN;
   process.env.GITHUB_TOKEN = "test-only-public-token";
@@ -423,7 +481,9 @@ test("GitHub activity excludes private repositories, caches successes and surviv
   }) as typeof fetch;
   try {
     await refreshGithub("fixture-public-activity");
-    const first = await githubActivity("fixture-public-activity");
+    const filled = await queries.publicHomePage();
+    assert.equal(filled.refreshDue, false);
+    const first = filled.activity!;
     assert.equal(first.days.length, 365);
     assert.ok(first.days.some((d) => d.count > 0));
     assert.ok(first.days.every((d) => d.count < 999));
@@ -438,7 +498,9 @@ test("GitHub activity excludes private repositories, caches successes and surviv
       throw new Error("Simulated outage");
     };
     await refreshGithub("fixture-public-activity");
-    const fallback = await githubActivity("fixture-public-activity");
+    const failed = await queries.publicHomePage();
+    assert.equal(failed.refreshDue, false);
+    const fallback = failed.activity!;
     assert.deepEqual(fallback.days, first.days);
     assert.equal(fallback.fetchedAt, first.fetchedAt);
   } finally {

@@ -1,13 +1,14 @@
 import { cacheLife } from "next/cache";
-import { currentAdmin } from "@/lib/admin";
-import { accessibleMedia, mediaBytes } from "@/lib/media";
-import { get } from "@vercel/blob";
-import sharp from "sharp";
+import { accessibleMedia, mediaBytes } from "@/lib/media-read";
 import { errorResponse, fail } from "@/lib/errors";
 import { SVG_MIME } from "@/lib/image-formats";
 
 async function resize(pathname: string, width: number) {
-  const output = await sharp(await mediaBytes(pathname))
+  const [{ default: sharp }, bytes] = await Promise.all([
+    import("sharp"),
+    mediaBytes(pathname),
+  ]);
+  const output = await sharp(bytes)
     .rotate()
     .resize({
       width: Math.max(32, Math.min(1600, width)),
@@ -35,8 +36,10 @@ export async function GET(
     // A public request needs no auth initialization; only fall back to session for nonpublic files.
     const published = await accessibleMedia(id, false);
     let media = published;
-    if (!media && (await currentAdmin()))
-      media = await accessibleMedia(id, true);
+    if (!media && request.headers.has("cookie")) {
+      const { currentAdmin } = await import("@/lib/admin");
+      if (await currentAdmin()) media = await accessibleMedia(id, true);
+    }
     if (!media) fail(404, "파일을 찾을 수 없습니다.");
     const params = new URL(request.url).searchParams;
     const width = Number(params.get("w"));
@@ -60,6 +63,7 @@ export async function GET(
         headers: { ...headers, "Content-Type": "image/webp" },
       });
     }
+    const { get } = await import("@vercel/blob");
     const result = await get(media.pathname, { access: "private" });
     if (!result?.stream) fail(404, "파일을 찾을 수 없습니다.");
     return new Response(result.stream, { headers });

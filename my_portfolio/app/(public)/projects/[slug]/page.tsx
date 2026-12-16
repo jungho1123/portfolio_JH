@@ -1,4 +1,4 @@
-import { DetailPage } from "@/components/public/pages";
+import { DetailPage } from "@/components/public/detail-page";
 import { postMetadata } from "@/lib/public-metadata";
 export async function generateMetadata(props: {
   params: Promise<{ slug: string }>;

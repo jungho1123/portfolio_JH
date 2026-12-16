@@ -14,7 +14,50 @@ async function highlight(code: string, language: string) {
     return "";
   }
 }
+// Keep the source and copy button in the initial HTML. Load the syntax
+// engine or diagram renderer only as a reader approaches this block.
+export function DeferredCodeBlock(props: {
+  code: string;
+  language: string;
+  diagram: boolean;
+}) {
+  const [ready, setReady] = useState(false);
+  function observeBlock(node: HTMLDivElement | null) {
+    if (!node || ready) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setReady(true);
+      return;
+    }
+    let active = true;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!active || !entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        setReady(true);
+      },
+      { rootMargin: "480px 0px" },
+    );
+    observer.observe(node);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }
+
+  if (ready && props.diagram)
+    return <MermaidBlock key={props.code} code={props.code} />;
+  return (
+    <CodeBlock
+      onAttach={observeBlock}
+      code={props.code}
+      language={props.language}
+      plain={!ready}
+    />
+  );
+}
+
 export function CodeBlock(props: {
+  onAttach?: React.RefCallback<HTMLDivElement>;
   code: string;
   language: string;
   plain?: boolean;
@@ -22,7 +65,7 @@ export function CodeBlock(props: {
 }) {
   const code = props.code;
   const language = props.language;
-  const plain = props.plain;
+  const plain = props.plain || language === "text";
   const [rendered, setRendered] = useState({
     code: "",
     language: "",
@@ -67,8 +110,11 @@ export function CodeBlock(props: {
       if (scope.active && request === scope.copyRequest) setCopied(false);
     }
   }
+  function attachBlock(node: HTMLDivElement | null) {
+    return props.onAttach?.(node);
+  }
   return (
-    <div className="code-block">
+    <div ref={attachBlock} className="code-block">
       <div className="code-toolbar">
         <span>{language}</span>
         <div className="code-actions">
