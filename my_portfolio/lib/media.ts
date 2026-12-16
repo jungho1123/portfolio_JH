@@ -1,5 +1,5 @@
 import { db } from "@/lib/prisma";
-import { get, put, del } from "@vercel/blob";
+import { put, del } from "@vercel/blob";
 import { fail } from "@/lib/errors";
 import {
   validateFile,
@@ -13,6 +13,8 @@ import { lookup } from "node:dns/promises";
 import { request, Agent } from "undici";
 import { serial } from "@/lib/content";
 import { SVG_MIME } from "@/lib/image-formats";
+import { mediaBytes } from "@/lib/media-read";
+
 export async function pendingMedia(name: string, mime: string, size: number) {
   const extension = name.split(".").at(-1)?.toLowerCase();
   const extensions: Record<string, string[]> = {
@@ -41,26 +43,6 @@ export async function pendingMedia(name: string, mime: string, size: number) {
       size,
     },
   });
-}
-export async function mediaBytes(pathname: string) {
-  const result = await get(pathname, { access: "private", useCache: false });
-  if (!result || !result.stream) fail(404, "파일을 찾을 수 없습니다.");
-  const reader = result.stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.length;
-      if (total > Math.max(PDF_LIMIT, IMAGE_LIMIT))
-        fail(400, "파일 크기 제한을 초과했습니다.");
-      chunks.push(value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  return Buffer.concat(chunks);
 }
 export async function finalizeMedia(id: string) {
   const media = await db.media.findUniqueOrThrow({ where: { id } });
@@ -92,19 +74,6 @@ export async function deleteMedia(id: string) {
   });
   await del(media.pathname);
   await db.media.delete({ where: { id } });
-}
-export async function accessibleMedia(id: string, admin: boolean) {
-  return db.media.findFirst({
-    where: {
-      id,
-      status: "READY",
-      ...(admin
-        ? {}
-        : {
-            uses: { some: { revision: { publicOf: { state: "PUBLISHED" } } } },
-          }),
-    },
-  });
 }
 export async function importImage(raw: string) {
   let url: URL;

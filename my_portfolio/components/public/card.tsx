@@ -20,6 +20,8 @@ export function PostCard(props: { post: PostSummary; index?: number }) {
         >
           <img
             src={`/media/${props.post.data.imageId}?w=800`}
+            srcSet={`/media/${props.post.data.imageId}?w=320 320w, /media/${props.post.data.imageId}?w=800 800w`}
+            sizes="auto, 432px"
             alt={props.post.data.imageAlt}
             loading="lazy"
             style={{ objectPosition: `50% ${props.post.data.imagePosition}%` }}
@@ -52,7 +54,12 @@ export function PostCard(props: { post: PostSummary; index?: number }) {
         )}
         <div className="chips">
           {props.post.tags.map((tag) => (
-            <Link key={tag.id} className="chip" href={`${base}?tag=${tag.id}`}>
+            <Link
+              prefetch={false}
+              key={tag.id}
+              className="chip"
+              href={`${base}?tag=${tag.id}`}
+            >
               {tag.name}
             </Link>
           ))}

@@ -1,7 +1,6 @@
 import { Pool } from "pg";
 
-// Proxy can check a URL without importing the generated Prisma client.
-// Reuse the same pool when Proxy and the app run in the same process.
+// Reuse the pool across server modules and development reloads.
 const runtime = globalThis as typeof globalThis & { portfolioPool?: Pool };
 export const pool = (runtime.portfolioPool ??= new Pool({
   connectionString: process.env.DATABASE_URL,

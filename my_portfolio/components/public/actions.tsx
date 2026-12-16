@@ -90,7 +90,11 @@ export function ZoomImage(props: { src: string; alt: string }) {
         className="zoom-trigger"
         aria-label={`${props.alt || "본문 이미지"} 확대`}
       >
-        <img src={props.src} alt={props.alt} loading="lazy" />
+        <img
+          src={props.src.includes("?") ? props.src : `${props.src}?w=1400`}
+          alt={props.alt}
+          loading="lazy"
+        />
         <span>
           <Expand size={17} />
         </span>

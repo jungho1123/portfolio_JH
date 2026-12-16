@@ -65,31 +65,10 @@ test("refactor visual comparison", async ({ page, context }) => {
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
       for (const [name, url] of routes) {
-        const hydrated =
-          name === "blog" || name === "projects"
-            ? page.waitForResponse(
-                (response) =>
-                  response.url().includes("/api/public/posts?") &&
-                  response.ok(),
-              )
-            : null;
         await page.goto(url);
         await page.locator("main h1").waitFor();
-        if (hydrated) {
-          await Promise.race([
-            hydrated,
-            page.locator(".load-more [role=status]").waitFor(),
-          ]);
-          // The original development build can abort its initial Strict Mode request.
-          // Use the same supported page-return revalidation in both versions.
-          await page.evaluate(() =>
-            window.dispatchEvent(
-              new PageTransitionEvent("pageshow", { persisted: true }),
-            ),
-          );
-          await hydrated;
+        if (name === "blog" || name === "projects")
           await expect(page.locator(".load-more [role=status]")).toHaveCount(0);
-        }
         if (url.includes("/admin/edit"))
           await page.locator(".cm-editor").first().waitFor();
         if (name === "home-editor")

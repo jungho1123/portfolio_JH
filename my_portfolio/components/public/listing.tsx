@@ -85,7 +85,7 @@ export function Listing(props: {
               필터 초기화
             </button>
           )}{" "}
-          <Link href="/" className="button secondary">
+          <Link prefetch={false} href="/" className="button secondary">
             홈으로 돌아가기
           </Link>
         </div>

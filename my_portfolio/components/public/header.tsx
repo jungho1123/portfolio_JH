@@ -10,7 +10,7 @@ export function Header(props: { name: string; sections: SectionLink[] }) {
   return (
     <header className="site-header">
       <div className="header-inner">
-        <Link href="/" className="wordmark">
+        <Link prefetch={false} href="/" className="wordmark">
           {props.name || "PORTFOLIO"}
           <span className="status-dot" />
         </Link>
@@ -44,7 +44,11 @@ export function Header(props: { name: string; sections: SectionLink[] }) {
                   <X size={20} />
                 </Dialog.Close>
                 <nav aria-label="모바일 메뉴">
-                  <Link href="/" onClick={() => setOpen(false)}>
+                  <Link
+                    prefetch={false}
+                    href="/"
+                    onClick={() => setOpen(false)}
+                  >
                     홈<ArrowUpRight size={17} />
                   </Link>
                   {props.sections.map((s) => (

@@ -1,18 +1,29 @@
 /* eslint-disable @next/next/no-img-element -- Access-checked media routes resize images without a public optimizer cache. */
 import Link from "next/link";
+import { cacheLife } from "next/cache";
 import { ArrowUpRight } from "lucide-react";
-import { Suspense } from "react";
-import { type PublicPost, relatedPosts } from "@/lib/public-data";
+import type { AdjacentPosts, PublicPost } from "@/lib/public-data";
 import { formatDate, readingMinutes } from "@/lib/schemas";
-import { Markdown, TableOfContents } from "@/components/public/markdown";
+import { Markdown } from "@/components/public/markdown";
 import { PostCard } from "@/components/public/card";
 import { Share, BackToList } from "@/components/public/actions";
 
-export function DetailView(props: {
-  post: PublicPost;
-  base: string;
-  showRelated?: boolean;
-}) {
+// The page has already checked publication. Key the rendered body on its exact
+// source and rendering mode. An edit gets a new entry, and previews bypass it.
+async function PublishedBody(props: { source: string; mermaid: boolean }) {
+  "use cache";
+  cacheLife("hours");
+  return (
+    <Markdown source={props.source} mermaid={props.mermaid} toc deferCode />
+  );
+}
+
+export function DetailView(
+  props: { base: string } & (
+    | { preview: true; post: PublicPost }
+    | { preview: false; post: PublicPost & { adjacent: AdjacentPosts } }
+  ),
+) {
   const d = props.post.data;
   return (
     <article>
@@ -37,6 +48,7 @@ export function DetailView(props: {
         <div className="chips">
           {props.post.tags.map((t) => (
             <Link
+              prefetch={false}
               className="chip"
               href={`${props.base}?tag=${t.id}`}
               key={t.id}
@@ -50,6 +62,8 @@ export function DetailView(props: {
             className="detail-cover"
             fetchPriority="high"
             src={`/media/${d.imageId}?w=1400`}
+            srcSet={`/media/${d.imageId}?w=800 800w, /media/${d.imageId}?w=1400 1400w`}
+            sizes="(max-width: 760px) calc(100vw - 44px), (max-width: 944px) calc(100vw - 64px), 880px"
             alt={d.imageAlt}
             style={{ objectPosition: `50% ${d.imagePosition}%` }}
           />
@@ -104,37 +118,48 @@ export function DetailView(props: {
         </>
       )}
       <div className="detail-body">
-        <Markdown source={d.markdown} mermaid={props.post.kind === "BLOG"} />
-        <TableOfContents source={d.markdown} />
+        {props.preview ? (
+          <Markdown
+            source={d.markdown}
+            mermaid={props.post.kind === "BLOG"}
+            toc
+          />
+        ) : (
+          <PublishedBody
+            source={d.markdown}
+            mermaid={props.post.kind === "BLOG"}
+          />
+        )}
       </div>
       <div className="detail-footer">
         <BackToList href={props.base} />
         <Share />
       </div>
-      {props.showRelated && (
-        <Suspense fallback={null}>
-          <Related post={props.post} base={props.base} />
-        </Suspense>
+      {!props.preview && (
+        <Related adjacent={props.post.adjacent} base={props.base} />
       )}
     </article>
   );
 }
 
-async function Related(props: { post: PublicPost; base: string }) {
-  const adjacent = await relatedPosts(props.post);
+function Related(props: { adjacent: AdjacentPosts; base: string }) {
+  const adjacent = props.adjacent;
   return (
     <>
       <nav className="adjacent" aria-label="이전 글과 다음 글">
         {adjacent.previous && (
-          <Link href={`${props.base}/${adjacent.previous.data.slug}`}>
+          <Link
+            prefetch={false}
+            href={`${props.base}/${adjacent.previous.slug}`}
+          >
             <span className="eyebrow">← 이전 글</span>
-            {adjacent.previous.data.title}
+            {adjacent.previous.title}
           </Link>
         )}
         {adjacent.next && (
-          <Link href={`${props.base}/${adjacent.next.data.slug}`}>
+          <Link prefetch={false} href={`${props.base}/${adjacent.next.slug}`}>
             <span className="eyebrow">다음 글 →</span>
-            {adjacent.next.data.title}
+            {adjacent.next.title}
           </Link>
         )}
       </nav>

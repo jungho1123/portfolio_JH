@@ -1,15 +1,14 @@
 import { connection } from "next/server";
-import { notFound, permanentRedirect } from "next/navigation";
 import Link from "next/link";
 import {
-  publicList,
-  publicTaxons,
-  publicPost,
+  publicListing,
+  publicSections,
   filtersFromRecord,
 } from "@/lib/public-data";
 import type { PostKind } from "@/lib/schemas";
+import { PublicPage } from "@/components/public/public-page";
 import { Listing } from "@/components/public/listing";
-import { DetailView } from "@/components/public/detail-view";
+
 export type Search = Promise<Record<string, string | string[] | undefined>>;
 export async function ListPage(props: {
   kind: PostKind;
@@ -21,24 +20,27 @@ export async function ListPage(props: {
     filters = filtersFromRecord(await props.searchParams);
   } catch {
     return (
-      <div className="empty-state">
-        <h1>목록 조건을 확인해 주세요.</h1>
-        <p>유효하지 않은 정렬 또는 필터입니다.</p>
-        <Link
-          className="button"
-          href={props.kind === "PROJECT" ? "/projects" : "/blog"}
-        >
-          필터 초기화
-        </Link>
-      </div>
+      <PublicPage sections={await publicSections()}>
+        <div className="empty-state">
+          <h1>목록 조건을 확인해 주세요.</h1>
+          <p>유효하지 않은 정렬 또는 필터입니다.</p>
+          <Link
+            prefetch={false}
+            className="button"
+            href={props.kind === "PROJECT" ? "/projects" : "/blog"}
+          >
+            필터 초기화
+          </Link>
+        </div>
+      </PublicPage>
     );
   }
-  const [initial, taxons] = await Promise.all([
-    publicList(props.kind, filters),
-    publicTaxons(props.kind),
-  ]);
+  const { initial, taxons, sections } = await publicListing(
+    props.kind,
+    filters,
+  );
   return (
-    <>
+    <PublicPage sections={sections}>
       <div className="page-intro">
         <p className="eyebrow">
           {props.kind === "PROJECT"
@@ -62,15 +64,6 @@ export async function ListPage(props: {
         filters={filters}
         taxons={taxons}
       />
-    </>
+    </PublicPage>
   );
-}
-export async function DetailPage(props: { kind: PostKind; slug: string }) {
-  await connection();
-  const post = await publicPost(props.kind, props.slug);
-  if (!post) notFound();
-  const base = props.kind === "PROJECT" ? "/projects" : "/blog";
-  if (post.data.slug !== props.slug)
-    permanentRedirect(`${base}/${post.data.slug}`);
-  return <DetailView post={post} base={base} showRelated />;
 }

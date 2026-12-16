@@ -3,15 +3,14 @@ import { SaxesParser } from "saxes";
 import sharp from "sharp";
 import ipaddr from "ipaddr.js";
 import { fail } from "@/lib/errors";
-import { allowedImages, IMAGE_LIMIT, SVG_MIME } from "@/lib/image-formats";
+import {
+  allowedImages,
+  IMAGE_LIMIT,
+  PDF_LIMIT,
+  SVG_MIME,
+} from "@/lib/image-formats";
 
-export { allowedImages, IMAGE_LIMIT } from "@/lib/image-formats";
-
-const configuredPdfLimit = Number(process.env.RESUME_MAX_BYTES || 10_000_000);
-export const PDF_LIMIT =
-  Number.isSafeInteger(configuredPdfLimit) && configuredPdfLimit > 0
-    ? configuredPdfLimit
-    : 10_000_000;
+export { allowedImages, IMAGE_LIMIT, PDF_LIMIT } from "@/lib/image-formats";
 
 function validateSvg(bytes: Uint8Array) {
   let source: string;

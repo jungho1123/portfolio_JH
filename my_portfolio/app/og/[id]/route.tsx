@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 import { db } from "@/lib/prisma";
 import { publicHome } from "@/lib/public-data";
 import { postSchema } from "@/lib/schemas";
-import { accessibleMedia, mediaBytes } from "@/lib/media";
+import { accessibleMedia, mediaBytes } from "@/lib/media-read";
 import { errorResponse, fail } from "@/lib/errors";
 export async function GET(
   _request: Request,

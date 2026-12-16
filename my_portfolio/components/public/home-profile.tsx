@@ -8,6 +8,7 @@ import {
   Mail,
 } from "lucide-react";
 import type { HomeData } from "@/lib/schemas";
+import { ContributionGrid } from "@/components/public/contribution-grid";
 import type { GithubActivity } from "@/lib/github";
 
 type Profile = Pick<
@@ -161,16 +162,7 @@ function GithubActivityView(props: {
             role="region"
             aria-label="최근 1년 GitHub 공개 기여 달력"
           >
-            <div className="contribution-grid">
-              {props.activity.days.map((d) => (
-                <span
-                  key={d.date}
-                  className={`contribution level-${d.count === 0 ? 0 : d.count < 3 ? 1 : d.count < 6 ? 2 : d.count < 10 ? 3 : 4}`}
-                  title={`${d.date}: ${d.count}회`}
-                  aria-label={`${d.date} 공개 기여 ${d.count}회`}
-                />
-              ))}
-            </div>
+            <ContributionGrid days={props.activity.days} />
           </div>
           <p className="activity-note small muted">
             최근 1년{" "}

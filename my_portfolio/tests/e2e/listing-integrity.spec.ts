@@ -7,18 +7,19 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const NativeObserver = window.IntersectionObserver;
     window.IntersectionObserver = class extends NativeObserver {
-      observe() {}
+      observe(target: Element) {
+        if (target.classList.contains("load-more"))
+          target.setAttribute("data-observed", "");
+      }
     };
   });
 });
 
-async function openListing(page: Page) {
-  const hydrated = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/public/posts?") && response.ok(),
-  );
-  await page.goto("/blog");
-  await hydrated;
+async function openListing(page: Page, url = "/blog") {
+  await page.goto(url);
+  await page
+    .locator(".load-more[data-observed]")
+    .waitFor({ state: "attached" });
   await expect(page.locator(".load-more [role=status]")).toHaveCount(0);
 }
 
@@ -29,6 +30,22 @@ function gate() {
   });
   return { promise, release };
 }
+
+test("a fresh listing uses the server cursor without fetching page one twice", async ({
+  page,
+}) => {
+  const cursors: boolean[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/public/posts")
+      cursors.push(url.searchParams.has("cursor"));
+  });
+  await openListing(page);
+  await expect(page.locator(".card-title")).toHaveCount(12);
+  await page.getByRole("button", { name: "더 보기", exact: true }).click();
+  await expect(page.locator(".card-title")).toHaveCount(24);
+  expect(cursors).toEqual([true]);
+});
 
 test("a delayed cursor response cannot mix items into a new filter or browser history", async ({
   page,
@@ -176,7 +193,12 @@ for (const scenario of [
       cursors.push(new URL(route.request().url()).searchParams.has("cursor"));
       return route.continue();
     });
-    await page.goto(scenario.url);
+    await openListing(page, scenario.url);
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new PageTransitionEvent("pageshow", { persisted: true }),
+      ),
+    );
     await expect(page.locator(".load-more [role=alert]")).toHaveText(
       "일시적인 조회 실패",
     );

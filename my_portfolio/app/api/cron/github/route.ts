@@ -1,5 +1,5 @@
 import { publicHome } from "@/lib/public-data";
-import { refreshGithub } from "@/lib/github";
+import { refreshGithub } from "@/lib/github-refresh";
 export const maxDuration = 300;
 export async function GET(request: Request) {
   if (
