@@ -19,4 +19,4 @@
 
 `Content`의 `(kind, state, firstPublishedAt, id)` 인덱스와 날짜+ID 커서로 12개씩 조회합니다. 파일의 공개 접근은 단일 public 플래그가 아니라 `MediaUse → Revision → 현재 공개 Content` 존재 여부로 판단합니다. 다른 공개 콘텐츠에서 같은 파일을 사용하면 그 파일은 계속 공개됩니다.
 
-새 마이그레이션은 `pnpm exec prisma migrate dev --name <이름>`으로 개발 DB에서 만들고 운영에는 `pnpm db:deploy`로 적용합니다. 운영 데이터의 초기화나 기존 마이그레이션 편집은 하지 않습니다. JSONB 내용도 `lib/schemas.ts`의 Zod 스키마로 검증하며, 구조를 변경할 때는 기존 JSONB 문서의 변환을 포함해야 합니다.
+새 마이그레이션은 `pnpm exec prisma migrate dev --name <이름>`으로 개발 DB에서 만든 뒤 `pnpm db:generate`로 Prisma Client를 다시 생성합니다. 운영에는 `pnpm db:deploy`로 적용합니다. 운영 데이터의 초기화나 기존 마이그레이션 편집은 하지 않습니다. JSONB 내용도 `lib/schemas.ts`의 Zod 스키마로 검증하며, 구조를 변경할 때는 기존 JSONB 문서의 변환을 포함해야 합니다.
